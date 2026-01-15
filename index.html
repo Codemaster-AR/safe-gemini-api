@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini Chat Interface</title>
+    <!-- Tailwind CSS CDN for easy styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the chat interface */
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f2f5; /* Light gray background */
+        }
+        .chat-container {
+            width: 90%;
+            max-width: 600px;
+            height: 80vh; /* Make it a percentage of viewport height */
+            display: flex;
+            flex-direction: column;
+            border-radius: 1.5rem; /* More rounded corners */
+            overflow: hidden;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        .chat-header {
+            background: linear-gradient(135deg, #4A90E2 0%, #74B9FF 100%); /* Gradient header */
+            padding: 1.5rem;
+            color: white;
+            font-weight: bold;
+            font-size: 1.5rem;
+            border-top-left-radius: 1.5rem;
+            border-top-right-radius: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .chat-history {
+            flex-grow: 1;
+            padding: 1rem;
+            background-color: #ffffff; /* White chat background */
+            overflow-y: auto; /* Enable vertical scrolling */
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem; /* Space between messages */
+        }
+        .message {
+            max-width: 80%;
+            padding: 0.75rem 1rem;
+            border-radius: 1rem; /* Rounded message bubbles */
+            line-height: 1.4;
+            word-wrap: break-word; /* Ensure long words wrap */
+        }
+        .user-message {
+            background-color: #e0f7fa; /* Light cyan for user messages */
+            align-self: flex-end; /* Align user messages to the right */
+            border-bottom-right-radius: 0.25rem; /* Sharper corner on user side */
+        }
+        .ai-message {
+            background-color: #f3f4f6; /* Light gray for AI messages */
+            align-self: flex-start; /* Align AI messages to the left */
+            border-bottom-left-radius: 0.25rem; /* Sharper corner on AI side */
+        }
+        .chat-input-area {
+            display: flex;
+            padding: 1rem;
+            background-color: #ffffff;
+            border-bottom-left-radius: 1.5rem;
+            border-bottom-right-radius: 1.5rem;
+            gap: 0.5rem;
+            align-items: center;
+        }
+        .chat-input {
+            flex-grow: 1;
+            padding: 0.75rem 1rem;
+            border-radius: 1.5rem; /* Rounded input field */
+            border: 1px solid #d1d5db; /* Light gray border */
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .chat-input:focus {
+            border-color: #4A90E2; /* Blue border on focus */
+        }
+        .send-button {
+            padding: 0.75rem 1.25rem;
+            background: linear-gradient(90deg, #4A90E2 0%, #74B9FF 100%); /* Gradient button */
+            color: white;
+            border: none;
+            border-radius: 1.5rem; /* Rounded button */
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s ease-in-out, transform 0.1s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .send-button:hover {
+            background: linear-gradient(90deg, #3A7CD0 0%, #63A0F5 100%);
+            transform: translateY(-1px);
+        }
+        .send-button:active {
+            transform: translateY(1px);
+        }
+        .loading-indicator {
+            display: none;
+            text-align: center;
+            padding: 0.5rem;
+            font-style: italic;
+            color: #6b7280; /* Gray text */
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            Gemini Chatbot
+        </div>
+        <div id="chatHistory" class="chat-history">
+            <!-- Chat messages will be dynamically added here -->
+        </div>
+        <div id="loadingIndicator" class="loading-indicator">
+            AI is thinking...
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="userInput" class="chat-input" placeholder="Type your message...">
+            <button id="sendButton" class="send-button">Send</button>
+        </div>
+    </div>
+
+    <script>
+        // IMPORTANT: Replace 'YOUR_GEMINI_API_KEY_HERE' with your actual Gemini API Key.
+        // For production environments, NEVER expose your API key directly in client-side code.
+        // Use a secure backend proxy to handle API calls.
+        const GEMINI_API_KEY = 'AIzaSyDpD2QRtyw1bHx3c5oIiN0HW7oGQccpXsc'; // <<< PASTE YOUR GEMINI API KEY HERE!
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+
+        const chatHistoryDiv = document.getElementById('chatHistory');
+        const userInput = document.getElementById('userInput');
+        const sendButton = document.getElementById('sendButton');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+
+        // Function to add messages to the chat history display
+        function addMessage(sender, message) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('message');
+
+            if (sender === 'user') {
+                messageDiv.classList.add('user-message');
+                messageDiv.innerHTML = `<strong>You:</strong> ${message}`;
+            } else if (sender === 'ai') {
+                messageDiv.classList.add('ai-message');
+                messageDiv.innerHTML = `<strong>AI:</strong> ${message}`;
+            }
+
+            chatHistoryDiv.appendChild(messageDiv);
+            // Scroll to the bottom to show the latest message
+            chatHistoryDiv.scrollTop = chatHistoryDiv.scrollHeight;
+        }
+
+        // Function to send message to Gemini API
+        async function sendMessageToGemini(prompt) {
+            // --- Added API Key validation ---
+            if (!GEMINI_API_KEY || GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY_HERE') {
+                const errorMessage = 'Error: Gemini API Key is not set or is the placeholder. Please replace "YOUR_GEMINI_API_KEY_HERE" with your actual API key in the code.';
+                console.error(errorMessage);
+                addMessage('ai', errorMessage);
+                return; // Stop execution if key is invalid
+            }
+            // --- End of API Key validation ---
+
+
+            loadingIndicator.style.display = 'block'; // Show loading indicator
+            sendButton.disabled = true; // Disable button during API call
+
+            try {
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [{ text: prompt }]
+                    }]
+                };
+
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(`API Error: ${response.status} - ${errorData.error ? errorData.error.message : 'Unknown error'}`);
+                }
+
+                const result = await response.json();
+                let aiResponse = 'No response.';
+
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    aiResponse = result.candidates[0].content.parts[0].text;
+                } else {
+                    console.warn('Gemini API response structure unexpected:', result);
+                    aiResponse = 'AI could not generate a valid response.';
+                }
+
+                addMessage('ai', aiResponse); // Add AI response to chat
+            } catch (error) {
+                console.error('Error communicating with Gemini API:', error);
+                addMessage('ai', `Error: Could not get a response from AI. Please check your API key and network connection. (${error.message})`); // Improved user-facing error message
+            } finally {
+                loadingIndicator.style.display = 'none'; // Hide loading indicator
+                sendButton.disabled = false; // Re-enable button
+                userInput.focus(); // Focus input for next message
+            }
+        }
+
+        // Event Listener for Send button click
+        sendButton.addEventListener('click', () => {
+            const message = userInput.value.trim();
+            if (message) {
+                addMessage('user', message); // Add user message to chat
+                sendMessageToGemini(message); // Send to Gemini
+                userInput.value = ''; // Clear input field
+            }
+        });
+
+        // Event Listener for Enter key press in the input field
+        userInput.addEventListener('keypress', (event) => {
+            if (event.key === 'Enter') {
+                sendButton.click(); // Simulate a click on the send button
+            }
+        });
+
+        // Initial greeting when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            addMessage('ai', 'Hello! I am your Gemini-powered chatbot. Ask me anything.');
+            userInput.focus(); // Focus on input field when page loads
+        });
+    </script>
+</body>
+</html>
